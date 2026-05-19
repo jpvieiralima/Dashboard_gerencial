@@ -1,0 +1,67 @@
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: dg_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dashboard_gerencial}
+      POSTGRES_USER: ${POSTGRES_USER:-dg_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dg_senha}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dg_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend-python
+      dockerfile: Dockerfile
+    container_name: dg_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-dg_user}:${POSTGRES_PASSWORD:-dg_senha}@postgres:5432/${POSTGRES_DB:-dashboard_gerencial}
+      JWT_SECRET: ${JWT_SECRET:-dashboard-secret-2024}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      SOFTDESK_URL: ${SOFTDESK_URL}
+      SOFTDESK_HASH_API: ${SOFTDESK_HASH_API}
+      SOFTDESK_CODIGO_INICIAL: ${SOFTDESK_CODIGO_INICIAL:-14206}
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4000/api/health')\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: dg_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api}
+      API_URL: http://backend:4000/api
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  postgres_data:
